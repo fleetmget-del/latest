@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Building and Equipment Asset Manager</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --primary:#123b63;
+  --primary-dark:#0b2947;
+  --danger:#b52b27;
+  --success:#237a3b;
+  --warning:#9a6700;
+  --surface:#ffffff;
+  --background:#f2f4f7;
+  --border:#d7dde5;
+  --text:#1f2937;
+  --muted:#667085;
+}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;background:var(--background);color:var(--text);margin:0;padding:20px}
+.container{max-width:1800px;margin:0 auto}
+h1{color:var(--primary);margin:0 0 6px;font-size:clamp(24px,3vw,36px)}
+.subtitle{color:var(--muted);margin:0 0 20px}
+.card{background:var(--surface);padding:16px;border-radius:10px;margin-bottom:15px;box-shadow:0 2px 8px rgba(16,24,40,.10);border:1px solid #eef1f5}
+.toolbar,.connection-row,.summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,.button-link{padding:9px 14px;border:0;border-radius:6px;background:var(--primary);color:#fff;cursor:pointer;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:38px}
+button:hover,.button-link:hover{background:var(--primary-dark)}
+button:disabled{opacity:.55;cursor:not-allowed}
+.delete{background:var(--danger)}
+.delete:hover{background:#8f201d}
+.secondary{background:#596579}
+.secondary:hover{background:#414b5b}
+.success{background:var(--success)}
+.success:hover{background:#185d2b}
+input,textarea{padding:9px 10px;margin:3px 0;border:1px solid var(--border);border-radius:6px;font:inherit;background:#fff}
+input:focus,textarea:focus,[contenteditable="true"]:focus{outline:2px solid rgba(18,59,99,.22);outline-offset:1px}
+.search{min-width:280px;max-width:500px;flex:1}
+.status{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;background:#eef2f6;color:#344054;font-size:14px}
+.status-dot{width:9px;height:9px;border-radius:50%;background:#98a2b3}
+.status.connected .status-dot{background:#27ae60}
+.status.working .status-dot{background:#f2b01e}
+.status.error .status-dot{background:#d92d20}
+.small{font-size:13px;color:var(--muted);margin:8px 0 0;line-height:1.45}
+.sheet-meta{font-size:13px;color:var(--muted);margin-left:auto}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.field label{display:block;font-size:13px;font-weight:700;color:#344054;margin-bottom:4px}
+.field input,.field textarea{width:100%}
+.field textarea{min-height:74px;resize:vertical}
+.table-wrap{overflow:auto;border-radius:10px;border:1px solid var(--border);background:#fff;max-height:68vh}
+table{width:100%;border-collapse:separate;border-spacing:0;min-width:1650px;background:#fff}
+th{position:sticky;top:0;z-index:2;background:var(--primary);color:#fff;padding:9px 8px;text-align:left;font-size:13px;white-space:nowrap;border-right:1px solid rgba(255,255,255,.18)}
+td{border-right:1px solid #e3e7ed;border-bottom:1px solid #e3e7ed;padding:7px 8px;vertical-align:top;white-space:pre-wrap;min-width:120px;line-height:1.35}
+td:first-child,th:first-child{position:sticky;left:0;z-index:3;text-align:center;min-width:66px;max-width:66px}
+td:first-child{background:#fff}
+th:first-child{z-index:4}
+tr:hover td{background:#f8fafc}
+tr:hover td:first-child{background:#f8fafc}
+.editable-cell{min-height:34px}
+.empty-row{text-align:center;padding:28px;color:var(--muted)}
+.hidden{display:none!important}
+.summary-value{font-size:22px;color:var(--primary);font-weight:700;margin-right:12px}
+.notice{border-left:4px solid var(--warning);padding:10px 12px;background:#fffaeb;color:#7a4f01;border-radius:6px;margin-top:10px;font-size:13px;line-height:1.45}
+@media(max-width:720px){
+  body{padding:10px}
+  .sheet-meta{width:100%;margin-left:0}
+  .search{min-width:100%}
+  button,.button-link{flex:1}
+}
+@media print{
+  body{padding:0;background:#fff}
+  .no-print,.card{display:none!important}
+  .table-wrap{overflow:visible;max-height:none;border:0}
+  table{min-width:0;font-size:8px}
+  th{position:static;background:#123b63!important;color:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  td:first-child,th:first-child{display:none}
+  td{min-width:0;padding:3px;word-break:break-word}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Building and Equipment Asset Management System</h1>
+  <p class="subtitle">Local asset manager with Google Sheets synchronization and Excel import/export.</p>
+
+  <div class="card no-print">
+    <div class="connection-row">
+      <span id="syncStatus" class="status"><span class="status-dot"></span><span id="syncStatusText">Checking connection…</span></span>
+      <button id="loadSheetBtn" onclick="loadFromGoogleSheet()">Load from Google Sheet</button>
+      <button id="saveSheetBtn" class="success" onclick="saveToGoogleSheet()">Save to Google Sheet</button>
+      <a class="button-link secondary" href="https://docs.google.com/spreadsheets/d/1Y-AxiOHMtoIysIz50X2oxvh_Rfm910EYNIiO-6ZMdLw/edit?gid=0#gid=0" target="_blank" rel="noopener">Open Google Sheet</a>
+      <span id="sheetMeta" class="sheet-meta"></span>
+    </div>
+    <p class="small">Spreadsheet ID: <strong>1Y-AxiOHMtoIysIz50X2oxvh_Rfm910EYNIiO-6ZMdLw</strong> · Sheet GID: <strong>0</strong></p>
+    <div id="localModeNotice" class="notice hidden">
+      This file is currently running outside Google Apps Script. It can load a Sheet that is shared for viewing, but direct saving requires deployment using the included <strong>Code.gs</strong> file.
+    </div>
+  </div>
+
+  <div id="insertBox" class="card no-print hidden">
+    <h3>Add New Asset</h3>
+    <div id="fields" class="form-grid"></div>
+    <div style="margin-top:12px">
+      <button onclick="saveNewAsset()">Save Item</button>
+      <button class="secondary" onclick="hideInsertForm()">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card no-print">
+    <div class="toolbar">
+      <button onclick="showInsertForm()">Insert Asset</button>
+      <button onclick="deleteSelected()" class="delete">Delete Selected</button>
+      <button onclick="saveExcel()">Export Excel</button>
+      <button onclick="loadExcel()">Import Excel</button>
+      <button class="secondary" onclick="window.print()">Print</button>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden">
+      <input id="search" class="search" placeholder="Search asset…" oninput="searchData()">
+    </div>
+  </div>
+
+  <div class="card no-print">
+    <div class="summary-row">
+      <span>Total Assets:</span>
+      <span id="count" class="summary-value">0</span>
+      <button onclick="showInsertForm()">+ Add New Asset Item</button>
+      <button onclick="deleteSelected()" class="delete">Delete Selected Asset Item</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr id="headerRow"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const SPREADSHEET_ID = '1Y-AxiOHMtoIysIz50X2oxvh_Rfm910EYNIiO-6ZMdLw';
+const SHEET_GID = 0;
+const GOOGLE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit?gid=${SHEET_GID}#gid=${SHEET_GID}`;
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyuPsZMCCh9arsHLF-1S0sQzIt5xD6wdQs0NMH0EoDwjbiZeQPiCqDD7mtYAeZzhcvH/exec';
+const STORAGE_KEY = 'buildingEquipmentAssetDataV2';
+
+let columns = [
+  'ITEM NO:', 'DESCRIPTION', 'LOCATION', 'COVERAGE', 'POLICY NO.', 'POLICY ID.',
+  'PERIOD COVERED', '', 'SUM INSURED', 'PREMIUM AMOUNT', 'DUE DATE', 'CHARGES'
+];
+
+let assets = [
+  [1, 'SLAUGHTERHOUSE BLDG A\nSLAUGHTERHOUSE BLDG A AND VARIOUS EFF\nSLAUGHTERHOUSE BLDG B WITH CISTERN TANK AND WATER SYSEM', 'TACAS JARO, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE\nTYPHOON\nFLOOD', 'FI-LGU-GSISILO-0001956', '6500566863', 'JUL 5, 2026', 'JUL 5, 2027', 14947527.98, 88646.77, 'JUL 5, 2027', 110365.38],
+  [2, '3 STOREY WAREHOUSE AND GOVT OFFICES', 'M.H. DEL PILAR, MOLO, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001957', '6500566862', 'AUG 23, 2026', 'AUG 23, 2027', 19993601.19, 115163.14, 'AUG 23, 2027', 143378.22],
+  [3, 'MOLO HEALTH CENTER', 'MOLO, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0005346', '6500566864', 'JUL 5, 2026', 'JUL 5, 2027', 2125270, 11221.43, 'JUL 5, 2027', 13971],
+  [4, 'MODULAR SYSTEM FURNITURES, SEATING SYSTEM AND LATERAL CABINETS -PHP17,063,127.46\nMOVABLE FURNITURES FOR EXECUTIVE OFFICES -PHP10,671,857.74', 'PLAZA LIBERTAD, ILOILO CITY', 'FIRE AND LIGHTNING', 'FI-LGU-GSISILO-0001690', '6500566865', 'JUL 6, 2026', 'JUL 6, 2027', 27734985.2, 106502.34, 'JUL 6, 2027', 132595.62],
+  [5, 'BRGY. EAST BALUARTE, MOLO, ILOILO CITY 2 STOREYS DIALYSIS CENTER\nMOTORPOOL COMPOUND, DELGADO ST. ILOILO CITY\nBRGY. BALANTANG MULTI PURPOSE HALL, JARO, ILOILO CITY', 'ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001877', '6500563700', 'APR 6, 2026', 'APR 6, 2027', '36,989,98.55', 195306.14, 'APR 6, 2027', 243156.38],
+  [6, 'AREVALO PUBLIC MARKET PHASE II', 'BONIFACIO CORNER ARROYO ST., AREVALO, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE\nTYPHOON\nFLOOD', 'FI-LGU-GSISILO-0001856', '6500564004', 'FEB 18, 2026', 'FEB 18, 2027', 104779824.02, 2215045.49, 'FEB 18, 2027', 2757731.95],
+  [7, 'BRGY. TANZA ESPERANZA, CITY PROPER, ILOILO 2 STOREY CONCRETE DISTRICT HEALTH CENTER\nBRGY. SAN ISIDRO RELOCATION SITE, JARO, ILOILO CITY 2 STOREY CONCRETE DISTRICT HEALTH CENTER 1B\nBRGY. KATILINGBAN, MOLO ILOILO CITY 2 STOREY CONCRETE DISTRICT HEALTH CENTER', 'ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001876', '6500563699', 'APR 6, 2026', 'APR 6, 2027', 11995079.76, 63334.02, 'APR 6, 2027', 78851.1],
+  [8, 'STORAGE RACKS\nVOICE DATA SYSTEMS, UPS\nCCTV SYSTEM (PIXEL TYPE CAMERA)', 'PLAZA LIBERTAD, ILOILO CITY', 'FIRE AND LIGHTNING', 'FI-LGU-GSISILO-0001883', '6500564689', 'MAY 29, 2026', 'MAY 29, 2027', 25179000, '96.687.36', 'MAY 29, 2027', 120375.84],
+  [9, 'BALDOZA HEALTH CENTER AND LYING INN CLINIC', 'BRGY. BALDOZA LAPAZ, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001859', '6500563702', 'MAR 17, 2026', 'MAR 17, 2027', 5000000, 30250, 'MAR 17, 2027', 37661.5],
+  [10, 'USWAG MOLECULAR LABORATORY', 'M.H. DEL PILAR, MOLO, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001857', '6500563701', 'FEB 1, 2026', 'FEB 1, 2027', 5255191.97, 31793.91, 'FEB 1, 2027', 39583.68],
+  [11, 'BRGY. ARGUELLES FAJARDO, JARO, ILOILO CITY', 'ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001858', '6500563703', 'FEB 1, 2026', 'FEB 1, 2027', 3495756.91, 18457.6, 'FEB 1, 2027', 22980.01],
+  [12, 'FREEDOM GRANDSTAND', 'BRGY. MUELLE LONEY CITY PROPER, ILOILO CITY', 'FIRE AND LIGHTNING\nFULL EARTHQUAKE', 'FI-LGU-GSISILO-0001882', '6500564690', 'MAY 19, 2026', 'MAY 19, 2027', 45451663.31, 239984.79, 'MAY 19, 2027', 298781.46],
+  [13, 'DEVELON DX140W WHEEL TYPE HYDRAULIC EXCAVATOR', 'PLAZA LIBERTAD, ILOILO CITY', 'LOSS / OWN DAMAGE OPERATOR / DRIVER PROPERTY DAMAGE BODILY INJURY', 'FL-SPF-GSISILO-0003858', '6500563312', 'MAR 9, 2026', 'MAR 9, 2027', 8795000, 109137.5, 'MAR 9, 2027', 135876.5]
+];
+
+function isAppsScriptHost(){
+  return Boolean(window.google && google.script && google.script.run);
+}
+
+function setStatus(message, type=''){
+  const wrapper = document.getElementById('syncStatus');
+  wrapper.className = `status ${type}`.trim();
+  document.getElementById('syncStatusText').textContent = message;
+}
+
+function normalizeData(){
+  const width = Math.max(columns.length, ...assets.map(row => row.length), 0);
+  while(columns.length < width) columns.push('');
+  assets = assets.map(row => {
+    const copy = Array.isArray(row) ? [...row] : [];
+    while(copy.length < width) copy.push('');
+    return copy.slice(0, width);
+  });
+}
+
+function persistLocal(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({columns, assets, savedAt:new Date().toISOString()}));
+}
+
+function loadLocal(){
+  try{
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if(saved && Array.isArray(saved.columns) && Array.isArray(saved.assets)){
+      columns = saved.columns;
+      assets = saved.assets;
+      normalizeData();
+      return true;
+    }
+  }catch(error){
+    console.warn('Could not read local data:', error);
+  }
+  return false;
+}
+
+function buildHeader(){
+  const row = document.getElementById('headerRow');
+  row.replaceChildren();
+  const selectHeader = document.createElement('th');
+  selectHeader.textContent = 'Select';
+  row.appendChild(selectHeader);
+  columns.forEach((column, index) => {
+    const th = document.createElement('th');
+    th.textContent = String(column || `Column ${index + 1}`);
+    row.appendChild(th);
+  });
+}
+
+function getFilteredRows(){
+  const query = document.getElementById('search').value.trim().toLowerCase();
+  return assets
+    .map((row, sourceIndex) => ({row, sourceIndex}))
+    .filter(item => !query || JSON.stringify(item.row).toLowerCase().includes(query));
+}
+
+function render(){
+  normalizeData();
+  buildHeader();
+  const tbody = document.getElementById('body');
+  tbody.replaceChildren();
+  const rows = getFilteredRows();
+
+  if(!rows.length){
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = columns.length + 1;
+    td.className = 'empty-row';
+    td.textContent = assets.length ? 'No matching assets.' : 'No assets available.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  rows.forEach(({row, sourceIndex}) => {
+    const tr = document.createElement('tr');
+
+    const selectCell = document.createElement('td');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'chk';
+    checkbox.dataset.index = String(sourceIndex);
+    selectCell.appendChild(checkbox);
+    tr.appendChild(selectCell);
+
+    row.forEach((value, columnIndex) => {
+      const td = document.createElement('td');
+      td.className = 'editable-cell';
+      td.contentEditable = 'true';
+      td.spellcheck = false;
+      td.dataset.row = String(sourceIndex);
+      td.dataset.column = String(columnIndex);
+      td.textContent = value == null ? '' : String(value);
+      td.addEventListener('input', handleCellEdit);
+      td.addEventListener('blur', handleCellBlur);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  document.getElementById('count').textContent = String(assets.length);
+}
+
+function handleCellEdit(event){
+  const rowIndex = Number(event.currentTarget.dataset.row);
+  const columnIndex = Number(event.currentTarget.dataset.column);
+  if(!Number.isInteger(rowIndex) || !Number.isInteger(columnIndex) || !assets[rowIndex]) return;
+  assets[rowIndex][columnIndex] = event.currentTarget.innerText.replace(/\r/g, '');
+  persistLocal();
+  setStatus(isAppsScriptHost() ? 'Unsaved changes' : 'Saved locally', 'working');
+}
+
+function handleCellBlur(event){
+  const rowIndex = Number(event.currentTarget.dataset.row);
+  const columnIndex = Number(event.currentTarget.dataset.column);
+  if(assets[rowIndex]){
+    assets[rowIndex][columnIndex] = event.currentTarget.innerText.trim();
+    persistLocal();
+  }
+}
+
+function searchData(){
+  render();
+}
+
+function showInsertForm(){
+  const box = document.getElementById('insertBox');
+  const fields = document.getElementById('fields');
+  fields.replaceChildren();
+
+  columns.forEach((column, index) => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'field';
+    const label = document.createElement('label');
+    label.htmlFor = `new_${index}`;
+    label.textContent = String(column || `Column ${index + 1}`);
+
+    const multiline = /description|coverage|location/i.test(String(column));
+    const input = document.createElement(multiline ? 'textarea' : 'input');
+    input.id = `new_${index}`;
+    input.dataset.column = String(index);
+    if(input.tagName === 'INPUT') input.type = 'text';
+
+    wrapper.append(label, input);
+    fields.appendChild(wrapper);
+  });
+  box.classList.remove('hidden');
+  box.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function hideInsertForm(){
+  document.getElementById('insertBox').classList.add('hidden');
+}
+
+function saveNewAsset(){
+  const row = columns.map((_, index) => document.getElementById(`new_${index}`).value.trim());
+  assets.push(row);
+  persistLocal();
+  hideInsertForm();
+  render();
+  setStatus(isAppsScriptHost() ? 'New asset awaiting sync' : 'New asset saved locally', 'working');
+}
+
+function deleteSelected(){
+  const selected = [...document.querySelectorAll('.chk:checked')]
+    .map(box => Number(box.dataset.index))
+    .filter(Number.isInteger);
+
+  if(!selected.length){
+    alert('Select at least one asset to delete.');
+    return;
+  }
+  if(!confirm(`Delete ${selected.length} selected asset item(s)?`)) return;
+
+  const selectedSet = new Set(selected);
+  assets = assets.filter((_, index) => !selectedSet.has(index));
+  persistLocal();
+  render();
+  setStatus(isAppsScriptHost() ? 'Deletion awaiting sync' : 'Deletion saved locally', 'working');
+}
+
+function saveExcel(){
+  normalizeData();
+  if(window.XLSX){
+    const worksheet = XLSX.utils.aoa_to_sheet([columns, ...assets]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Assets');
+    XLSX.writeFile(workbook, 'Building_and_Equipment_Asset_Updated.xlsx');
+    return;
+  }
+  saveCsv();
+}
+
+function saveCsv(){
+  const escapeCsv = value => {
+    const text = value == null ? '' : String(value);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const csv = [columns, ...assets].map(row => row.map(escapeCsv).join(',')).join('\r\n');
+  const blob = new Blob(['\uFEFF' + csv], {type:'text/csv;charset=utf-8'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'Building_and_Equipment_Asset_Updated.csv';
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function loadExcel(){
+  document.getElementById('fileInput').click();
+}
+
+function parseCsv(text){
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for(let i=0; i<text.length; i++){
+    const char = text[i];
+    const next = text[i+1];
+    if(char === '"' && quoted && next === '"'){
+      cell += '"'; i++;
+    }else if(char === '"'){
+      quoted = !quoted;
+    }else if(char === ',' && !quoted){
+      row.push(cell); cell = '';
+    }else if((char === '\n' || char === '\r') && !quoted){
+      if(char === '\r' && next === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    }else{
+      cell += char;
+    }
+  }
+  if(cell.length || row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+
+document.getElementById('fileInput').addEventListener('change', function(event){
+  const file = event.target.files && event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(loadEvent){
+    try{
+      let rows;
+      if(file.name.toLowerCase().endsWith('.csv')){
+        rows = parseCsv(String(loadEvent.target.result).replace(/^\uFEFF/, ''));
+      }else{
+        if(!window.XLSX) throw new Error('Excel library is unavailable. Import a CSV file instead.');
+        const workbook = XLSX.read(loadEvent.target.result, {type:'array', cellDates:false});
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+        rows = XLSX.utils.sheet_to_json(worksheet, {header:1, defval:'', raw:false});
+      }
+      if(!rows || !rows.length) throw new Error('The selected file has no rows.');
+      columns = rows.shift().map(value => String(value == null ? '' : value));
+      assets = rows.filter(row => row.some(value => String(value).trim() !== ''));
+      normalizeData();
+      persistLocal();
+      render();
+      setStatus('Imported file saved locally', 'working');
+    }catch(error){
+      alert(`Import failed: ${error.message}`);
+    }finally{
+      event.target.value = '';
+    }
+  };
+  if(file.name.toLowerCase().endsWith('.csv')) reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+});
+
+function applySheetPayload(payload){
+  if(!payload || payload.ok === false) throw new Error(payload && payload.message ? payload.message : 'Invalid response from Google Sheet.');
+  if(!Array.isArray(payload.columns) || !Array.isArray(payload.assets)) throw new Error('Google Sheet response is missing rows or columns.');
+  columns = payload.columns.map(value => String(value == null ? '' : value));
+  assets = payload.assets.map(row => Array.isArray(row) ? row : []);
+  normalizeData();
+  persistLocal();
+  render();
+  const metadata = [payload.sheetName, payload.updatedAt].filter(Boolean).join(' · ');
+  document.getElementById('sheetMeta').textContent = metadata;
+}
+
+function loadFromGoogleSheet(){
+  setStatus('Loading Google Sheet…', 'working');
+  document.getElementById('loadSheetBtn').disabled = true;
+
+  if(isAppsScriptHost()){
+    google.script.run
+      .withSuccessHandler(payload => {
+        try{
+          applySheetPayload(payload);
+          setStatus('Connected and loaded', 'connected');
+        }catch(error){
+          setStatus('Load failed', 'error');
+          alert(error.message);
+        }finally{
+          document.getElementById('loadSheetBtn').disabled = false;
+        }
+      })
+      .withFailureHandler(error => {
+        setStatus('Load failed', 'error');
+        document.getElementById('loadSheetBtn').disabled = false;
+        alert(`Unable to load Google Sheet: ${error.message || error}`);
+      })
+      .getAssets();
+  }else{
+    fetch(WEB_APP_URL + '?action=get')
+      .then(response => response.json())
+      .then(data => {
+        applySheetPayload({columns:data[0], assets:data.slice(1)});
+        setStatus('Connected through Web App', 'connected');
+      })
+      .catch(error => {
+        setStatus('Web App load failed', 'error');
+        alert('Unable to load Google Sheet: ' + error.message);
+      })
+      .finally(() => {
+        document.getElementById('loadSheetBtn').disabled = false;
+      });
+  }
+}
+
+function saveToGoogleSheet(){
+  normalizeData();
+  setStatus('Saving to Google Sheet…', 'working');
+  document.getElementById('saveSheetBtn').disabled = true;
+  if(!isAppsScriptHost()){
+    fetch(WEB_APP_URL, {
+      method:'POST',
+      body:JSON.stringify({columns, assets}),
+      headers:{'Content-Type':'application/json'}
+    })
+    .then(r=>r.json())
+    .then(()=>{
+      persistLocal();
+      setStatus('Saved to Google Sheet','connected');
+    })
+    .catch(e=>{setStatus('Save failed','error'); alert(e.message);});
+    return;
+  }
+
+  google.script.run
+    .withSuccessHandler(result => {
+      document.getElementById('saveSheetBtn').disabled = false;
+      if(result && result.ok){
+        persistLocal();
+        const metadata = [result.sheetName, result.updatedAt].filter(Boolean).join(' · ');
+        document.getElementById('sheetMeta').textContent = metadata;
+        setStatus(`Saved ${result.rowCount || assets.length} assets`, 'connected');
+      }else{
+        setStatus('Save failed', 'error');
+        alert(result && result.message ? result.message : 'Google Sheet did not confirm the save.');
+      }
+    })
+    .withFailureHandler(error => {
+      document.getElementById('saveSheetBtn').disabled = false;
+      setStatus('Save failed', 'error');
+      alert(`Unable to save Google Sheet: ${error.message || error}`);
+    })
+    .saveAssets({columns, assets});
+}
+
+function loadPublicSheetReadOnly(){
+  return new Promise((resolve, reject) => {
+    const callbackName = `sheetCallback_${Date.now()}_${Math.floor(Math.random()*10000)}`;
+    const script = document.createElement('script');
+    let completed = false;
+    const timeout = setTimeout(() => finish(new Error('The Google Sheet request timed out.')), 15000);
+
+    function finish(error, payload){
+      if(completed) return;
+      completed = true;
+      clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+      if(error) reject(error); else resolve(payload);
+    }
+
+    window[callbackName] = response => {
+      try{
+        if(!response || response.status === 'error'){
+          const message = response && response.errors && response.errors[0] ? response.errors[0].detailed_message : 'Google returned an error.';
+          throw new Error(message);
+        }
+        const table = response.table || {};
+        const sheetColumns = (table.cols || []).map((column, index) => String(column.label || column.id || `Column ${index + 1}`));
+        const sheetAssets = (table.rows || []).map(row => (row.c || []).map(cell => {
+          if(!cell) return '';
+          if(cell.f !== undefined && cell.f !== null) return cell.f;
+          if(cell.v === undefined || cell.v === null) return '';
+          return cell.v;
+        })).filter(row => row.some(value => String(value).trim() !== ''));
+        finish(null, {
+          ok:true,
+          columns:sheetColumns,
+          assets:sheetAssets,
+          sheetName:'Google Sheet GID 0',
+          updatedAt:new Date().toLocaleString()
+        });
+      }catch(error){
+        finish(error);
+      }
+    };
+
+    const tqx = encodeURIComponent(`out:json;responseHandler:${callbackName}`);
+    script.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?gid=${SHEET_GID}&headers=1&tqx=${tqx}`;
+    script.onerror = () => finish(new Error('The Sheet is not publicly readable or the network request was blocked.'));
+    document.head.appendChild(script);
+  });
+}
+
+function initialize(){
+  loadLocal();
+  render();
+  if(isAppsScriptHost()){
+    document.getElementById('localModeNotice').classList.add('hidden');
+    setStatus('Google Apps Script connected', 'connected');
+    loadFromGoogleSheet();
+  }else{
+    document.getElementById('localModeNotice').classList.remove('hidden');
+    document.getElementById('saveSheetBtn').disabled = true;
+    setStatus('Local mode', 'working');
+  }
+}
+
+initialize();
+</script>
+</body>
+</html>
